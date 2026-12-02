@@ -77,3 +77,55 @@ def test_aci_delayed_feedback_no_peek():
     s2[-10:] = 100.0  # last rows' labels arrive after everyone's epoch
     q2 = AdaptiveConformal(0.1).fit(np.abs(np.random.default_rng(2).normal(size=500))).run(df, s2)
     assert np.allclose(q1, q2)
+
+
+SAMPLE_3DAY = """:Product: 3-Day Forecast
+:Issued: 2024 May 10 1230 UTC
+# Prepared by the U.S. Dept. of Commerce, NOAA, Space Weather Prediction Center
+A. NOAA Geomagnetic Activity Observation and Forecast
+
+NOAA Kp index breakdown May 10-May 12 2024
+
+             May 10       May 11       May 12
+00-03UT       2.67         8.00 (G4)    5.00 (G1)
+03-06UT       2.33         8.67 (G4)    4.33
+06-09UT       2.00         7.67 (G3)    4.00
+09-12UT       2.00         7.00 (G3)    3.67
+12-15UT       3.00         6.67 (G3)    3.33
+15-18UT       6.00 (G2)    6.00 (G2)    3.00
+18-21UT       8.33 (G4)    5.67 (G2)    3.00
+21-00UT       8.67 (G4)    5.33 (G1)    3.00
+"""
+
+
+def test_swpc_parser():
+    from scip_core.swpc import parse_three_day_forecast
+    df = parse_three_day_forecast(SAMPLE_3DAY)
+    assert len(df) == 24
+    assert (df.issue_time == pd.Timestamp("2024-05-10 12:30")).all()
+    r = df[df.valid_start == pd.Timestamp("2024-05-11 03:00")]
+    assert r.kp.iloc[0] == 8.67
+
+
+def test_maneuver_filter_keeps_drag_only_orbits(tmp_path):
+    from scip_core.maneuvers import detect_maneuvers
+    sw = make_space_weather(start="2024-04-01", end="2024-06-30")
+    p = tmp_path / "t.txt"
+    p.write_text(make_tles(sw, n_sats=3, start="2024-04-02", end="2024-06-20"))
+    assert len(detect_maneuvers(load_tles(str(p)))) == 0  # storms != maneuvers
+
+
+def test_maneuver_filter_catches_orbit_raise(tmp_path):
+    from sgp4.api import WGS72, Satrec
+    from sgp4.exporter import export_tle
+    from scip_core.maneuvers import detect_maneuvers
+    lines = []
+    for k in range(12):
+        n = 0.0656 * (0.999 if k >= 6 else 1.0) * (1 + 1e-6 * k)  # raise at k=6
+        s = Satrec()
+        s.sgp4init(WGS72, "i", 5, 24000 + k, 1e-4, 0, 0, 1e-3, 1, 0.9, 0.5, n, 2)
+        lines += list(export_tle(s))
+    p = tmp_path / "m.txt"
+    p.write_text("\n".join(lines))
+    man = detect_maneuvers(load_tles(str(p)))
+    assert len(man) == 1 and man.da_km.iloc[0] > 1

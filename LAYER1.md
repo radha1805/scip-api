@@ -33,8 +33,9 @@ Its output (bias μ and per-axis RTN half-widths) feeds Layer 2 (Pc + alert thre
 pip install -r requirements-layer1.txt
 python scripts/run_layer1.py --synthetic            # pipeline test (~3 min)
 python scripts/fetch_data.py --sw
+python scripts/fetch_data.py --swpc --start 2023-01-01 --end 2025-12-31
 SPACETRACK_USER=.. SPACETRACK_PASS=.. python scripts/fetch_data.py --tle --norad <ids>
-python scripts/run_layer1.py --sw data/SW-All.csv --tle data/tle_history.txt --forecast emulated
+python scripts/run_layer1.py --sw data/SW-All.csv --tle data/tle_history.txt --forecast data/swpc_kp_forecast.csv
 python -m pytest -q tests
 ```
 
@@ -58,10 +59,13 @@ Takeaways (to confirm on real data):
   missed (20% in the emulation).
 
 ## Open items before paper results
-- [ ] Replace the **emulated** forecast with archived NOAA SWPC 3-day forecasts
-      (`load_swpc_forecasts`). The emulation is only for testing.
+- [x] Real NOAA SWPC 3-day Kp forecasts: `fetch_data.py --swpc` downloads the NCEI
+      archive (available from March 2022) and `scip_core/swpc.py` parses it into
+      `data/swpc_kp_forecast.csv`.
+      Run with `--forecast data/swpc_kp_forecast.csv`.
 - [ ] Real TLE set: ~50–200 LEO objects, 2023–2025.
 - [ ] Coverage guarantee under forecast misses: add a "forecast-miss" fallback class or a
       conservative inflation for horizons crossing forecast uncertainty.
-- [ ] Per-object-type stratification (Starlink with maneuvers vs debris). Maneuvers
-      contaminate pseudo-truth, so add maneuver detection or a filter.
+- [x] Maneuver filter (`scip_core/maneuvers.py`): uses only signatures drag can't
+      produce (orbit raise, inclination jump), so storm-driven errors are never removed.
+- [ ] Per-object-type stratification (Starlink vs debris vs cubesats).

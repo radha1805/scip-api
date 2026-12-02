@@ -19,6 +19,7 @@ import pandas as pd
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from scip_core.dataset import build_pairs  # noqa: E402
+from scip_core.maneuvers import detect_maneuvers, drop_pairs_spanning_maneuvers  # noqa: E402
 from scip_core.evaluate import empirical_baseline, report  # noqa: E402
 from scip_core.model import (AdaptiveConformal, ErrorModel, MondrianConformal,  # noqa: E402
                              SplitConformal, scores)
@@ -45,7 +46,7 @@ def main():
     p.add_argument("--alpha", type=float, default=0.05)
     p.add_argument("--out", default="results")
     p.add_argument("--forecast", default="emulated",
-                   help="'emulated' (testing only), 'none', or path to SWPC forecast CSV")
+                   help="'emulated' (testing only), 'none', or data/swpc_kp_forecast.csv (real)")
     a = p.parse_args()
     os.makedirs(a.out, exist_ok=True)
 
@@ -62,6 +63,13 @@ def main():
     tles = load_tles(a.tle)
     print(f"TLEs: {len(tles)} across {tles.norad.nunique()} objects")
     df = build_pairs(tles, sw, with_oracle_window=True, forecast=a.forecast)
+    man = detect_maneuvers(tles)
+    man.to_csv(f"{a.out}/maneuvers.csv", index=False)
+    n0 = len(df)
+    df = drop_pairs_spanning_maneuvers(df, man)
+    print(f"maneuvers detected: {len(man)}; pairs dropped: {n0 - len(df)}")
+    if "fc_kp_max" in df:
+        print(f"pairs with a Kp forecast: {df.fc_kp_max.notna().mean():.1%}")
     df.to_parquet(f"{a.out}/pairs.parquet") if _has_pq() else df.to_csv(f"{a.out}/pairs.csv")
     tr, ca, te = split(df)
     print(f"pairs: train {len(tr)}, calib {len(ca)}, test {len(te)}")
